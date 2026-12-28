@@ -1,82 +1,110 @@
 # Laundry Pilot Card
 
-[![HACS](https://github.com/RF1705/laundry-pilot-card/actions/workflows/hacs.yml/badge.svg)](https://github.com/RF1705/laundry-pilot-card/actions/workflows/hacs.yml)
+[![Validate](https://github.com/RF1705/laundry-pilot-card/actions/workflows/hacs.yml/badge.svg)](https://github.com/RF1705/laundry-pilot-card/actions/workflows/hacs.yml)
 [![GitHub Downloads](https://img.shields.io/github/downloads/RF1705/laundry-pilot-card/total)](https://github.com/RF1705/laundry-pilot-card/releases)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-rf1705-ffdd00?logo=buy-me-a-coffee&logoColor=000000)](https://buymeacoffee.com/rf1705)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Eine Lovelace-Karte für Waschmaschinen in Home Assistant. **Waschpilot** bietet eine manuelle Programmauswahl, einen lokalen Programmassistenten und eine Laufansicht mit animierter Trommel.
+[Deutsche Anleitung](README.de.md)
 
-Das erste Geräteprofil unterstützt Samsung über [LocalThings](https://github.com/mbillow/localthings). Die konkreten Programme und Bedienelemente hängen von den Entitäten deiner Maschine ab.
+A dashboard card for washing machines in Home Assistant. Pick a program, get a recommendation for what is in the drum, and follow the cycle on an animated drum.
 
+![Recommendation, program selection and running cycle](images/overview.png)
+
+- **Set up in the visual editor.** Choose your washing machine and the card finds its entities, whatever language your Home Assistant uses.
+- **Program recommendation.** Tell the card what you are washing. It suggests a program your machine really has. This runs locally in your browser.
+- **Live view.** Phase, remaining time, finish time and progress, with pause, resume and cancel.
+- **English and German**, light and dark themes, reduced motion supported.
+
+## Supported machines
+
+Samsung washing machines connected through [LocalThings](https://github.com/mbillow/localthings) are detected automatically. Which programs and settings you see depends on your machine.
+
+Machines of other integrations work too if you [set the entities yourself](#other-washing-machines).
+
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
-### Über HACS installieren
+### Marketplace
 
-1. Öffne HACS und wähle im Menü **Benutzerdefinierte Repositories**.
-2. Füge `https://github.com/RF1705/laundry-pilot-card` mit der Kategorie **Dashboard** hinzu.
-3. Lade **Laundry Pilot Card** herunter und lade das Dashboard neu.
+Until the card is listed in the catalog, add it from its link:
 
-Falls du die Ressource manuell eintragen musst, verwende `/hacsfiles/laundry-pilot-card/laundry-pilot-card.js` mit dem Typ **JavaScript-Modul**.
+1. Open **Settings > Marketplace** and choose **Add from link**. In Home Assistant before 2026.11, open HACS and choose **Custom repositories**.
+2. Enter `https://github.com/RF1705/laundry-pilot-card` with the type **Dashboard**.
+3. Download **Laundry Pilot Card** and reload the browser.
 
-### Manuelle Installation
+### Manual
 
-Lade `laundry-pilot-card.js` aus einem [Release](https://github.com/RF1705/laundry-pilot-card/releases) herunter, kopiere sie nach `www/` und registriere `/local/laundry-pilot-card.js` als **JavaScript-Modul**.
+Download `laundry-pilot-card.js` from the [latest release](https://github.com/RF1705/laundry-pilot-card/releases/latest), copy it to `config/www/` and add `/local/laundry-pilot-card.js` as a **JavaScript module** under **Settings > Dashboards > Resources**.
+<!-- ha-marketplace:exclude-end -->
 
-## Kartenkonfiguration
+## Configuration
 
-Füge eine manuelle Karte hinzu. Wenn deine Programmentität beispielsweise `select.samsung_washer_cycle` heißt, verwende `samsung_washer` als Präfix.
+Add the card to a dashboard, search for **Laundry Pilot Card** and select your washing machine.
 
-```yaml
-type: custom:laundry-pilot-card
-title: Waschmaschine
-prefix: samsung_washer
-```
+![Visual editor](images/editor.png)
 
-| Option | Typ | Beschreibung |
+| Option | Type | Description |
 | --- | --- | --- |
-| `title` | Text | Kartentitel. Standard ist „Waschpilot“. |
-| `prefix` | Text | Gemeinsamer Teil der LocalThings-Entitäts-IDs. Aktiviert das Samsung-Profil. |
-| `entities` | Zuordnung | Überschreibt einzelne Entitäten. Ohne Präfix ist mindestens `entities.cycle` erforderlich. |
-| `programs` | Zuordnung von Listen | Ordnet Wäschekategorien die Rohwerte der Programmauswahl zu. |
+| `device` | device ID | Your LocalThings washing machine. The editor fills this in. |
+| `title` | text | Card title. Defaults to the device name. |
+| `entities` | mapping | Replaces single entities, or sets up another machine. |
+| `programs` | mapping of lists | Programs for each kind of laundry, by their raw value. YAML only. |
+| `prefix` | text | Shared start of the entity IDs, such as `samsung_washer`. Only works with English entity IDs. Use `device` instead. |
 
-### Abweichende Entitäten und weitere Hersteller
+### Other washing machines
 
-Die Karte kann über explizite Entitäten konfiguriert werden. Dieses Beispiel zeigt das Schema für eine andere Integration. Passe die IDs und die Rohwerte an deine Maschine an.
+Set at least the entity for the program, the machine state or the phase, in the editor or in YAML:
 
 ```yaml
 type: custom:laundry-pilot-card
+title: Washing machine
 entities:
   cycle: select.washer_program
   running: binary_sensor.washer_running
   phase: sensor.washer_phase
   finish: sensor.washer_finish
   start: button.washer_start
+```
+
+| Role | Entity | Notes |
+| --- | --- | --- |
+| `cycle` | select | Program |
+| `temperature`, `spin`, `rinses`, `soil` | select | Shown if available |
+| `prewash`, `intensive`, `bubble` | switch | Shown if available |
+| `operation` | sensor | Running: `active`, `run`, `running`, `in_use`. Paused: `pause`, `paused`. Done: `finish`, `finished`, `end`, `complete`, `done` |
+| `running` | binary sensor | Alternative to `operation` |
+| `phase` | sensor | Drives the animation, for example `wash`, `rinse`, `spin` |
+| `finish` | sensor | Finish time as a timestamp |
+| `remaining` | sensor | Remaining time in `s`, `min` or `h` |
+| `progress` | sensor | 0 to 100 |
+| `remote` | binary sensor | Controls are locked while it is off |
+| `start`, `pause`, `resume`, `stop` | button | Shown if available |
+
+If your machine uses other state values, put a template sensor in between.
+
+### Choosing the recommended programs
+
+The card knows the Samsung programs and recognises those of other machines by name. If a suggestion does not fit, list the raw values yourself. You find them in the `options` attribute of the program entity under **Developer tools > States**.
+
+```yaml
 programs:
   daily: [mixed]
   cotton: [cottons]
-  wool: [wool]
+  wool: ["22"]
 ```
 
-Für jedes Programm werden die Rohwerte in `attributes.options` der Programmentität unter **Entwicklerwerkzeuge → Zustände** geprüft. Unterstützte Kategorien sind `daily`, `cotton`, `denim`, `sports`, `towels`, `delicates` und `wool`. Werte mit führenden Nullen in YAML bitte als Text schreiben.
+Categories: `daily`, `cotton`, `denim`, `sports`, `towels`, `bedding`, `outdoor`, `delicates` and `wool`. Put values such as `"01"` in quotes.
 
-Optionale Rollen sind `temperature`, `rinses`, `spin` und `soil` (jeweils `select`), `intensive` (`switch`), `operation` und `phase` (Sensoren mit LocalThings-Zustandswerten), `finish` (Zeitstempel), `remaining` (Dauer), `progress` (0–100), `running` und `remote` (Binärsensoren) sowie `start`, `pause`, `resume` und `stop` (Schaltflächen). Für abweichende Statuswerte lässt sich in Home Assistant ein Templatesensor dazwischenschalten.
+## Good to know
 
-## Bedienung
-
-- **Waschprogramm wählen** öffnet die verfügbaren Programme. Nach dem Übernehmen bleiben die verfügbaren Programmeinstellungen sichtbar.
-- **Programm empfehlen lassen** fragt nach Wäscheart und Verschmutzungsgrad. Die Empfehlung startet die Maschine erst über die separate Schaltfläche **Starten**. Pflegeetiketten vor dem Start prüfen.
-- **Während des Waschgangs** zeigt die Karte Phase, Restlaufzeit, voraussichtliches Ende und, falls verfügbar, den gemeldeten Fortschritt. Die Trommelanimation berücksichtigt die Systemeinstellung für reduzierte Bewegung.
-- **Fernsteuerung** muss an der Maschine freigegeben sein, wenn die Integration den Smart-Control-Status bereitstellt.
-
-## Releases
-
-Beim Veröffentlichen eines GitHub-Releases prüft der Workflow die JavaScript-Datei am Release-Tag und hängt sie als `laundry-pilot-card.js` an. Der Workflow kann für bestehende Releases auch manuell gestartet werden.
+- A recommendation never starts the machine. You apply the program and press **Start** yourself. Always check the care labels.
+- Samsung machines only accept commands while **Smart Control** is turned on at the machine.
 
 ## Support
 
-[buymeacoffee.com/rf1705](https://buymeacoffee.com/rf1705)
+Found a bug or is your machine missing? [Open an issue](https://github.com/RF1705/laundry-pilot-card/issues). If you like the card, you can [buy me a coffee](https://buymeacoffee.com/rf1705).
 
-## Lizenz
+## License
 
 [MIT](LICENSE)
