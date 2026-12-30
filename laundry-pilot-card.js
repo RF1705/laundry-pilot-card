@@ -302,6 +302,9 @@ const categoriesFor = (load, dirt) => {
   return dirt === "heavy" ? ["cotton", "daily"] : ["daily", "cotton"];
 };
 
+// Embedded 80px copy of images/logo.png for single-file installs.
+const LOGO = "data:image/webp;base64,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";
+
 const STYLES = `
   :host{display:block}
   ha-card{display:block;box-sizing:border-box;height:552px;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;padding:16px;color:var(--primary-text-color);container-type:inline-size}
@@ -309,9 +312,7 @@ const STYLES = `
   p{margin:0}
   .muted{color:var(--secondary-text-color)}
   header{display:flex;align-items:center;gap:12px;min-height:40px}
-  header .badge{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;
-    color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 16%,transparent)}
-  header .badge ha-icon{--mdc-icon-size:24px}
+  header .badge{width:40px;height:40px;flex:none}
   header div{min-width:0}
   h2{margin:0;font-size:1rem;font-weight:500;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   header p{font-size:.875rem;line-height:1.35}
@@ -788,8 +789,10 @@ class LaundryPilotCard extends Base {
     const root = this.attachShadow({ mode: "open" });
     const card = this.node("ha-card");
     const header = this.node("header");
-    const badge = this.append(header, "span", "badge", this.icon("mdi:washing-machine"));
-    badge.setAttribute("aria-hidden", "true");
+    const badge = this.node("img", null, "badge");
+    badge.alt = "";
+    badge.src = LOGO;
+    header.append(badge);
     const title = this.node("h2");
     const subtitle = this.node("p", null, "muted");
     this.append(header, "div", "", title, subtitle);

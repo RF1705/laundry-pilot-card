@@ -1,3 +1,5 @@
+<p align="center"><img src="images/logo.png" width="128" height="128" alt="Laundry Pilot"></p>
+
 # Laundry Pilot Card (Waschpilot)
 
 [![GitHub release](https://img.shields.io/github/v/release/RF1705/laundry-pilot-card)](https://github.com/RF1705/laundry-pilot-card/releases/latest)

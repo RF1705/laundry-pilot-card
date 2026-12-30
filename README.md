@@ -1,3 +1,5 @@
+<p align="center"><img src="images/logo.png" width="128" height="128" alt="Laundry Pilot"></p>
+
 # Laundry Pilot Card
 
 [![Validate](https://github.com/RF1705/laundry-pilot-card/actions/workflows/hacs.yml/badge.svg)](https://github.com/RF1705/laundry-pilot-card/actions/workflows/hacs.yml)
