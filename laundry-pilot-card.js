@@ -304,7 +304,7 @@ const categoriesFor = (load, dirt) => {
 
 const STYLES = `
   :host{display:block}
-  ha-card{overflow:hidden;padding:16px;color:var(--primary-text-color);container-type:inline-size}
+  ha-card{display:block;box-sizing:border-box;height:552px;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;padding:16px;color:var(--primary-text-color);container-type:inline-size}
   ha-icon{--mdc-icon-size:20px;flex:none}
   p{margin:0}
   .muted{color:var(--secondary-text-color)}
@@ -805,7 +805,7 @@ class LaundryPilotCard extends Base {
     const body = this.node("div");
     card.append(header, ring, body);
     root.append(this.node("style", STYLES), card);
-    this.parts = { title, subtitle, ring, drum, readout, body };
+    this.parts = { card, title, subtitle, ring, drum, readout, body };
   }
 
   render() {
@@ -821,6 +821,10 @@ class LaundryPilotCard extends Base {
         this.advice = "";
       }
     }
+    if (operation !== this.lastOperation || this.view !== this.lastView) {
+      this.parts.card.scrollTop = 0;
+    }
+    this.lastView = this.view;
     this.lastOperation = operation;
 
     this.parts.title.textContent = this.title;
@@ -863,9 +867,9 @@ class LaundryPilotCard extends Base {
     if (focused) body.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 
-  getCardSize() { return 5; }
+  getCardSize() { return 11; }
 
-  getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
+  getGridOptions() { return { columns: 12, min_columns: 6, rows: 10 }; }
 
   static getStubConfig(hass) {
     const device = findWasher(hass);

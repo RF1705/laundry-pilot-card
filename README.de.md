@@ -1,5 +1,8 @@
 # Laundry Pilot Card (Waschpilot)
 
+[![GitHub release](https://img.shields.io/github/v/release/RF1705/laundry-pilot-card)](https://github.com/RF1705/laundry-pilot-card/releases/latest)
+[![GitHub Downloads](https://img.shields.io/github/downloads/RF1705/laundry-pilot-card/total)](https://github.com/RF1705/laundry-pilot-card/releases)
+
 [English](README.md)
 
 Eine Dashboard-Karte für Waschmaschinen in Home Assistant. Wähle ein Programm, lass dir eines für deine Wäsche empfehlen und verfolge den Waschgang an einer animierten Trommel.
@@ -11,11 +14,9 @@ Eine Dashboard-Karte für Waschmaschinen in Home Assistant. Wähle ein Programm,
 - **Laufansicht.** Phase, Restlaufzeit, Endzeit und Fortschritt, dazu Pause, Fortsetzen und Abbrechen.
 - **Deutsch und Englisch**, helle und dunkle Themes, reduzierte Bewegung wird beachtet.
 
-## Unterstützte Maschinen
-
-Samsung-Waschmaschinen über [LocalThings](https://github.com/mbillow/localthings) werden automatisch erkannt. Welche Programme und Einstellungen du siehst, hängt von deiner Maschine ab. Maschinen anderer Integrationen funktionieren, wenn du die [Entitäten selbst einträgst](#andere-waschmaschinen).
-
 ## Installation
+
+[![Laundry Pilot Card in HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=RF1705&repository=laundry-pilot-card&category=plugin)
 
 Solange die Karte nicht im Katalog steht, fügst du sie über ihren Link hinzu:
 

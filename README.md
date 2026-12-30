@@ -1,6 +1,7 @@
 # Laundry Pilot Card
 
 [![Validate](https://github.com/RF1705/laundry-pilot-card/actions/workflows/hacs.yml/badge.svg)](https://github.com/RF1705/laundry-pilot-card/actions/workflows/hacs.yml)
+[![GitHub release](https://img.shields.io/github/v/release/RF1705/laundry-pilot-card)](https://github.com/RF1705/laundry-pilot-card/releases/latest)
 [![GitHub Downloads](https://img.shields.io/github/downloads/RF1705/laundry-pilot-card/total)](https://github.com/RF1705/laundry-pilot-card/releases)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-rf1705-ffdd00?logo=buy-me-a-coffee&logoColor=000000)](https://buymeacoffee.com/rf1705)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -16,14 +17,10 @@ A dashboard card for washing machines in Home Assistant. Pick a program, get a r
 - **Live view.** Phase, remaining time, finish time and progress, with pause, resume and cancel.
 - **English and German**, light and dark themes, reduced motion supported.
 
-## Supported machines
-
-Samsung washing machines connected through [LocalThings](https://github.com/mbillow/localthings) are detected automatically. Which programs and settings you see depends on your machine.
-
-Machines of other integrations work too if you [set the entities yourself](#other-washing-machines).
-
 <!-- ha-marketplace:exclude-start -->
 ## Installation
+
+[![Open Laundry Pilot Card in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=RF1705&repository=laundry-pilot-card&category=plugin)
 
 ### Marketplace
 
