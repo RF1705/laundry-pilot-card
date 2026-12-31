@@ -114,3 +114,180 @@ test("rejects malformed mappings", () => {
   assert.throws(() => new LaundryPilotCard().setConfig({ entities: [] }));
   assert.throws(() => new LaundryPilotCard().setConfig({ programs: { wool: "22" } }));
 });
+
+test("SmartThings washer is discovered independently of names and control is not a program", async () => {
+  const hass = registry(
+    entry("sensor.zustand", "washer_machine_state", "smartthings"),
+    entry("sensor.phase", "washer_job_state", "smartthings"),
+    entry("sensor.ende", "completion_time", "smartthings"),
+    entry("select.betrieb", "operating_state", "smartthings"),
+    entry("select.temperatur", "water_temperature", "smartthings"),
+    entry("binary_sensor.fernsteuerung", "remote_control", "smartthings"),
+    entry("select.dryer_betrieb", "operating_state", "smartthings", "dryer"),
+  );
+  const found = findEntities(hass, "washer");
+  assert.equal(found.cycle, undefined);
+  assert.equal(found.operation, "sensor.zustand");
+  assert.equal(found.phase, "sensor.phase");
+  assert.equal(found.finish, "sensor.ende");
+  assert.equal(found.start, "select.betrieb");
+  assert.equal(found.pause, "select.betrieb");
+  assert.equal(found.stop, "select.betrieb");
+  assert.equal(found.temperature, "select.temperatur");
+  assert.deepEqual(LaundryPilotCard.getStubConfig(hass), { device: "washer" });
+  const calls = [];
+  const card = cardFor({ device: "washer" }, {
+    "sensor.zustand": "run",
+    "select.betrieb": { state: "run", attributes: { options: ["run", "pause", "stop"] } },
+    "binary_sensor.fernsteuerung": "on",
+  }, { ...hass, callService: (...args) => calls.push(args) });
+  await card.write("pause");
+  await card.write("resume");
+  await card.write("stop");
+  assert.deepEqual(calls, ["pause", "run", "stop"].map(option =>
+    ["select", "select_option", { entity_id: "select.betrieb", option }]));
+  assert.equal(card.canCommand("start"), true);
+  card._hass.states["select.betrieb"].attributes.options = ["pause"];
+  assert.equal(card.canCommand("start"), false);
+  await card.write("start");
+  assert.equal(calls.length, 3);
+});
+
+test("Home Connect separates selected program from the action that starts it", async () => {
+  const hass = registry(
+    entry("select.programm", "selected_program", "home_connect"),
+    entry("select.aktiv", "active_program", "home_connect"),
+    entry("select.temperatur", "washer_temperature", "home_connect"),
+    entry("sensor.zustand", "operation_state", "home_connect"),
+    entry("sensor.ende", "program_finish_time", "home_connect"),
+    entry("button.pause", "pause_program", "home_connect"),
+  );
+  const found = findEntities(hass, "washer");
+  assert.equal(found.cycle, "select.programm");
+  assert.equal(found.start, "select.aktiv");
+  const calls = [];
+  const states = {
+    "select.programm": { state: "cottons", attributes: { options: ["cottons", "wool"] } },
+    "select.aktiv": { state: "unknown", attributes: { options: ["cottons", "wool"] } },
+    "sensor.zustand": "ready",
+  };
+  const card = cardFor({ device: "washer" }, states, { ...hass, callService: (...args) => calls.push(args) });
+  await card.write("cycle", "wool");
+  assert.deepEqual(calls, [["select", "select_option", { entity_id: "select.programm", option: "wool" }]]);
+  await card.write("start");
+  assert.deepEqual(calls[1], ["select", "select_option", { entity_id: "select.aktiv", option: "cottons" }]);
+  assert.equal(card.canCommand("start"), true);
+});
+
+test("LG ThinQ maps washer state and timestamp, not operation mode as a cycle", () => {
+  const hass = { ...registry(
+    entry("sensor.status", "current_state", "lg_thinq"),
+    entry("sensor.restzeit", "remain", "lg_thinq"),
+    entry("select.betrieb", "operation_mode", "lg_thinq"),
+    entry("binary_sensor.remote", "remote_control_enabled", "lg_thinq"),
+  ), devices: { washer: { model: "F4WR (DEVICE_WASHER)" } } };
+  const found = findEntities(hass, "washer");
+  assert.equal(found.cycle, undefined);
+  assert.equal(found.operation, "sensor.status");
+  assert.equal(found.finish, "sensor.restzeit");
+  const card = cardFor({ device: "washer" }, { "sensor.status": "rinsing" }, hass);
+  assert.equal(card.operation, "running");
+  card._hass.devices.washer = { model: "RH (DEVICE_DRYER)" };
+  assert.deepEqual(findEntities(hass, "washer"), {});
+});
+
+test("Miele washer can monitor without a writable program selector", () => {
+  const hass = { ...registry(
+    entry("sensor.zustand", "status", "miele"),
+    entry("sensor.programm", "program_id", "miele"),
+    entry("sensor.phase", "program_phase", "miele"),
+    entry("sensor.restzeit", "remaining_time", "miele"),
+    entry("button.start", "start", "miele"),
+  ), devices: { washer: { model: "Washing machine" } } };
+  const found = findEntities(hass, "washer");
+  assert.equal(found.cycle, undefined);
+  assert.equal(found.current_program, "sensor.programm");
+  assert.equal(found.remaining, "sensor.restzeit");
+  assert.equal(found.start, "button.start");
+  assert.equal(cardFor({ device: "washer" }, { "sensor.zustand": "program_ended" }, hass).operation, "finished");
+});
+
+test("Whirlpool washer state drives the live view", () => {
+  const hass = registry(
+    entry("sensor.status", "washer_state", "whirlpool"),
+    entry("sensor.ende", "end_time", "whirlpool"),
+  );
+  const card = cardFor({ device: "washer" }, { "sensor.status": "cycle_spinning" }, hass);
+  assert.equal(card.operation, "running");
+  assert.equal(card.entities.phase, "sensor.status");
+  assert.equal(card.entities.finish, "sensor.ende");
+});
+
+test("generic washer aliases use registry metadata and ignore ambiguous and disabled entities", () => {
+  const hass = { ...registry(
+    entry("select.program_a", "program", "custom"),
+    entry("select.program_b", "program", "custom"),
+    entry("sensor.zustand", "machine_state", "custom"),
+    { ...entry("button.start", "start", "custom"), disabled_by: "user" },
+    entry("sensor.other", "machine_state", "custom", "unrelated"),
+  ), devices: { washer: { name: "Waschmaschine" } } };
+  const found = findEntities(hass, "washer");
+  assert.equal(found.cycle, undefined);
+  assert.equal(found.start, undefined);
+  assert.equal(found.operation, "sensor.zustand");
+  assert.equal(cardFor({ device: "washer", entities: { cycle: "select.program_b" } }, {}, hass).entities.cycle, "select.program_b");
+});
+
+test("dryer and dishwasher with generic program keys are not auto-selected", () => {
+  const hass = { ...registry(
+    entry("select.program", "selected_program", "home_connect", "dryer"),
+    entry("sensor.status", "operation_state", "home_connect", "dryer"),
+    entry("select.dish_program", "selected_program", "home_connect", "dishwasher"),
+  ), devices: { dryer: { name: "Tumble dryer" }, dishwasher: { name: "Dishwasher" } } };
+  assert.deepEqual(findEntities(hass, "dryer"), {});
+  assert.deepEqual(findEntities(hass, "dishwasher"), {});
+  assert.deepEqual(LaundryPilotCard.getStubConfig(hass), {});
+});
+
+test("multiple recognised washers require an explicit choice", () => {
+  const hass = registry(
+    entry("sensor.first", "washer_state", "whirlpool", "one"),
+    entry("sensor.second", "washer_state", "whirlpool", "two"),
+  );
+  assert.deepEqual(LaundryPilotCard.getStubConfig(hass), {});
+  assert.deepEqual(LaundryPilotCard.getConfigForm().schema[0].selector, { device: {} });
+});
+
+test("unrecognised machine is still supported by explicit mappings", () => {
+  const config = { device: "washer", entities: { running: "binary_sensor.wash" } };
+  const card = cardFor(config, { "binary_sensor.wash": "on" });
+  assert.equal(card.operation, "running");
+  assert.equal(card.problem, null);
+});
+
+test("any selected device uses generic mappings without a known integration or name", () => {
+  const hass = registry(
+    entry("select.programm", "program", "new_integration"),
+    entry("sensor.my_machine_restlaufzeit", null, "new_integration"),
+    entry("button.my_machine_start", null, "new_integration"),
+    entry("select.operation", "operation_mode", "new_integration"),
+    entry("select.active_program", "active_program", "new_integration"),
+    entry("binary_sensor.my_machine", null, "new_integration"),
+  );
+  hass.states["binary_sensor.my_machine"] = { attributes: { device_class: "running" } };
+  assert.deepEqual(LaundryPilotCard.getStubConfig(hass), {});
+  const found = findEntities(hass, "washer", true);
+  assert.equal(found.cycle, "select.programm");
+  assert.equal(found.remaining, "sensor.my_machine_restlaufzeit");
+  assert.equal(found.start, "button.my_machine_start");
+  assert.equal(found.running, "binary_sensor.my_machine");
+  assert.equal(found.stop, undefined);
+});
+
+test("unknown integrations do not map active-program or operation-mode to the program selector", () => {
+  const hass = registry(
+    entry("select.cycle", "active_program", "unknown"),
+    entry("select.program", "operation_mode", "unknown"),
+  );
+  assert.equal(findEntities(hass, "washer", true).cycle, undefined);
+});

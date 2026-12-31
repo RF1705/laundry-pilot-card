@@ -1,10 +1,10 @@
 const CARD_TYPE = "laundry-pilot-card";
 const DOCS = "https://github.com/RF1705/laundry-pilot-card";
 
-// Every role the card understands: the domains it may live in, the translation
-// key LocalThings gives it, and the entity ID suffix used with `prefix`.
+// Roles, including the original LocalThings keys and legacy prefix suffixes.
 // Translation keys do not depend on the language of Home Assistant, entity IDs do.
 const ROLES = {
+  current_program: { domains: ["sensor"] },
   cycle: { domains: ["select"], key: /^washer_cycle(_|$)/, id: "select.cycle" },
   temperature: { domains: ["select"], key: "wash_temperature", id: "select.wash_temperature" },
   rinses: { domains: ["select"], key: "rinse_cycles", id: "select.rinse_cycles" },
@@ -105,15 +105,18 @@ const KEYWORDS = {
 const NOT_WASHING = /dry|trock|underwear/i;
 
 const STATES = {
-  paused: ["pause", "paused"],
-  finished: ["finish", "finished", "end", "ended", "complete", "completed", "done"],
-  running: ["active", "run", "running", "in_use"],
+  paused: ["pause", "paused", "delay_paused", "rinse_hold", "smart_grid_pause"],
+  finished: ["finish", "finished", "end", "ended", "complete", "completed", "done", "program_ended", "running_end", "process_finished"],
+  running: ["active", "run", "running", "in_use", "running_maincycle", "running_postcycle",
+    "cycle_filling", "cycle_rinsing", "cycle_sensing", "cycle_soaking", "cycle_spinning", "cycle_washing",
+    "add_drain", "prewash", "rinsing", "spinning", "soaking", "working", "drying",
+    "detecting", "dispensing", "softening", "steam_softening", "temperature_stabilization", "wrinkle_care"],
 };
 
 const MOTION = [
   [/spin|schleuder/i, "spin"],
   [/rinse|rinsing|sp(ü|ue)len/i, "rinse"],
-  [/wash|wasch/i, "wash"],
+  [/wash|wasch|soak|working/i, "wash"],
   [/dry|trock/i, "dry"],
 ];
 const NO_MOTION = /delay|sensing|weight/i;
@@ -167,8 +170,8 @@ const TEXT = {
       sports: "Sportswear", outdoor: "Outdoor", delicates: "Delicates", wool: "Wool",
     },
     editor: {
-      title: "Title", device: "Washing machine", entities: "Entities (optional)",
-      cycle: "Program", temperature: "Temperature", rinses: "Rinses", spin: "Spin speed",
+      title: "Title", device: "Washing machine", entities: "Entity overrides",
+      cycle: "Program", current_program: "Current program (read-only)", temperature: "Temperature", rinses: "Rinses", spin: "Spin speed",
       soil: "Soil level", intensive: "Intensive", bubble: "Bubble soak", prewash: "Pre-wash",
       operation: "Machine state", phase: "Phase", remaining: "Remaining time",
       finish: "Finish time", progress: "Progress in percent", running: "Running",
@@ -176,8 +179,8 @@ const TEXT = {
     },
     helper: {
       title: "Leave empty to use the name of the device.",
-      device: "Lists devices of the LocalThings integration. For other machines, set the entities below.",
-      entities: "Replaces single entities, or sets up a machine of another integration.",
+      device: "Choose any washing machine. Recognised entities are filled automatically; set missing entities below.",
+      entities: "Override automatic matches or configure your machine manually.",
     },
   },
   de: {
@@ -228,8 +231,8 @@ const TEXT = {
       sports: "Sportwäsche", outdoor: "Outdoor", delicates: "Feinwäsche", wool: "Wolle",
     },
     editor: {
-      title: "Titel", device: "Waschmaschine", entities: "Entitäten (optional)",
-      cycle: "Programm", temperature: "Temperatur", rinses: "Spülgänge", spin: "Schleuderdrehzahl",
+      title: "Titel", device: "Waschmaschine", entities: "Entitäten zuordnen",
+      cycle: "Programm", current_program: "Aktuelles Programm (nur Anzeige)", temperature: "Temperatur", rinses: "Spülgänge", spin: "Schleuderdrehzahl",
       soil: "Verschmutzungsgrad", intensive: "Intensiv", bubble: "Schaum-Einweichen", prewash: "Vorwäsche",
       operation: "Maschinenzustand", phase: "Phase", remaining: "Restlaufzeit",
       finish: "Endzeit", progress: "Fortschritt in Prozent", running: "Läuft",
@@ -237,8 +240,8 @@ const TEXT = {
     },
     helper: {
       title: "Leer lassen, um den Namen des Geräts zu verwenden.",
-      device: "Zeigt Geräte der Integration LocalThings. Für andere Maschinen trägst du unten die Entitäten ein.",
-      entities: "Ersetzt einzelne Entitäten oder richtet eine Maschine einer anderen Integration ein.",
+      device: "Wähle eine beliebige Waschmaschine. Erkannte Entitäten werden automatisch zugeordnet; fehlende trägst du unten ein.",
+      entities: "Überschreibt automatische Zuordnungen oder richtet deine Maschine manuell ein.",
     },
   },
 };
@@ -253,25 +256,184 @@ const pageText = () => textFor(globalThis.document?.querySelector("home-assistan
 
 const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, key) => values[key]);
 
-/** Roles of a LocalThings washing machine, or an empty object for any other device. */
-const findEntities = (hass, deviceId) => {
+// Manufacturer-specific mappings use the actual registry translation keys and domains.
+const PROFILES = {
+  smartthings: {
+    operation: ["sensor:washer_machine_state"], phase: ["sensor:washer_job_state"],
+    progress: ["sensor:washer_progress"], finish: ["sensor:completion_time"],
+    remote: ["binary_sensor:remote_control"], spin: ["select:spin_level"],
+    soil: ["select:soil_level"], temperature: ["select:water_temperature"], bubble: ["switch:bubble_soak"],
+  },
+  lg_thinq: {
+    operation: ["sensor:current_state"], phase: ["sensor:current_state"],
+    finish: ["sensor:remain"], remote: ["binary_sensor:remote_control_enabled"],
+  },
+  home_connect: {
+    cycle: ["select:selected_program"], operation: ["sensor:operation_state"],
+    finish: ["sensor:program_finish_time"], progress: ["sensor:program_progress"],
+    remote: ["binary_sensor:remote_start"], temperature: ["select:washer_temperature"],
+    spin: ["select:spin_speed"], prewash: ["switch:prewash"],
+    pause: ["button:pause_program"], resume: ["button:resume_program"], stop: ["button:stop_program"],
+  },
+  miele: {
+    current_program: ["sensor:program_id"], operation: ["sensor:status"],
+    phase: ["sensor:program_phase"], remaining: ["sensor:remaining_time"], finish: ["sensor:finish"],
+    remote: ["binary_sensor:mobile_start"], start: ["button:start"], stop: ["button:stop"], pause: ["button:pause"],
+  },
+  whirlpool: {
+    operation: ["sensor:washer_state"], phase: ["sensor:washer_state"], finish: ["sensor:end_time"],
+  },
+};
+
+// Generic aliases are deliberately conservative. Never treat an operation-mode
+// selector (start/stop) or an active-program selector (may start a cycle) as the program picker.
+const GENERIC = {
+  cycle: ["select:washer_cycle", "select:washer_program", "select:washing_program", "select:selected_program",
+    "select:wash_program", "select:wash_cycle", "select:program", "select:programme", "select:cycle",
+    "select:programm", "select:waschprogramm"],
+  current_program: ["sensor:current_program", "sensor:active_program", "sensor:program"],
+  operation: ["sensor:washer_machine_state", "sensor:washer_state", "sensor:machine_state",
+    "sensor:operation_state", "sensor:operating_state", "sensor:operation_status", "sensor:machine_status",
+    "sensor:status", "sensor:state", "sensor:maschinenzustand", "sensor:betriebszustand"],
+  phase: ["sensor:washer_job_state", "sensor:washing_phase", "sensor:program_phase", "sensor:job_state", "sensor:phase", "sensor:waschphase"],
+  running: ["binary_sensor:cycle_active", "binary_sensor:running", "binary_sensor:in_operation", "binary_sensor:lauft", "binary_sensor:laeuft"],
+  finish: ["sensor:finish_time", "sensor:estimated_finish", "sensor:program_finish_time", "sensor:end_time", "sensor:finish", "sensor:endzeit", "sensor:fertig_um"],
+  remaining: ["sensor:remaining_time", "sensor:remaining_minutes", "sensor:time_remaining", "sensor:completion_minutes", "sensor:remaining", "sensor:restlaufzeit", "sensor:restzeit"],
+  progress: ["sensor:progress_percentage", "sensor:progress_percent", "sensor:program_progress"],
+  remote: ["binary_sensor:remote_control", "binary_sensor:remote_control_enabled", "binary_sensor:remote_start"],
+  temperature: ["select:wash_temperature", "select:washer_temperature", "select:water_temperature"],
+  spin: ["select:spin_speed", "select:spin_level"], rinses: ["select:rinse_cycles"],
+  soil: ["select:soil_level"], prewash: ["switch:prewash", "switch:pre_wash"],
+  bubble: ["switch:bubble_soak"], intensive: ["switch:intensive"],
+  start: ["button:start", "button:starten"], pause: ["button:pause"], resume: ["button:resume", "button:fortsetzen"],
+  stop: ["button:stop", "button:cancel", "button:abbrechen"],
+};
+
+// Select-based actions are only enabled for known integration/translation-key pairs.
+// Home Connect's active_program is a command, not the program selection.
+const SELECT_COMMANDS = {
+  smartthings: { operating_state: { start: "run", resume: "run", pause: "pause", stop: "stop" } },
+  lg_thinq: { operation_mode: { start: "start", resume: "start", stop: "cancel" } },
+  home_connect: { active_program: { start: null } },
+};
+
+const washerWord = /(?:^|[^a-z0-9])(?:washing[ _-]?machine|washer(?:[ _-]?dryer)?|wash(?:tower[ _-]?washer|combo)|waschmaschine|waschtrockner|lave[ _-]?linge|lavadora|lavatrice|wasmachine)(?:[^a-z0-9]|$)/i;
+const otherAppliance = /dishwasher|dish[ _-]?washer|geschirrsp[uü]ler|tumble[ _-]?dryer|washtower[ _-]?dryer|(?:^|[^a-z])dryer(?:[^a-z]|$)|wäschetrockner|styler/i;
+const domainOf = (entry) => entry.entity_id.split(".")[0];
+const entriesFor = (hass, deviceId) => Object.values(hass?.entities ?? {}).filter(
+  (entry) => entry.device_id === deviceId && entry.entity_id && !entry.disabled_by
+);
+const matchesKey = (entry, alias) => {
+  const [domain, key] = alias.split(":");
+  return domainOf(entry) === domain && entry.translation_key === key;
+};
+
+// Use manufacturer-specific metadata when available; names and keys are a fallback.
+// Never auto-suggest a generic dryer/dishwasher just because it has a program selector.
+const isWasher = (hass, deviceId, entries = entriesFor(hass, deviceId)) => {
+  const device = hass?.devices?.[deviceId] ?? {};
+  if (entries.some((entry) => entry.platform === "localthings" && domainOf(entry) === "select"
+    && ROLES.cycle.key.test(entry.translation_key))) return true;
+  if (entries.some((entry) => [
+    "sensor:washer_machine_state", "sensor:washer_job_state", "sensor:washer_state",
+    "select:washer_temperature", "select:washer_cycle", "select:washer_program", "select:washing_program",
+  ].some((alias) => matchesKey(entry, alias))
+    || (domainOf(entry) === "select" && /^washer_cycle_/.test(entry.translation_key ?? "")))) return true;
+  // LG includes its device type in the model; Miele uses an appliance type as model.
+  const metadata = [device.translation_key, device.model, device.name, device.name_by_user].filter(Boolean);
+  return metadata.some((value) => washerWord.test(value) && (!otherAppliance.test(value)
+    || /washer[ _-]?dryer|waschtrockner|washcombo/i.test(value)));
+};
+
+const uniqueMatch = (entries, aliases) => {
+  for (const alias of aliases) {
+    const matches = entries.filter((entry) => matchesKey(entry, alias));
+    if (matches.length === 1) return matches[0].entity_id;
+    if (matches.length > 1) return undefined; // ambiguous: require manual mapping
+  }
+  return undefined;
+};
+
+const matchesSuffix = (entry, alias) => {
+  const [domain, key] = alias.split(":");
+  const objectId = entry.entity_id.split(".")[1] ?? "";
+  return !entry.translation_key && domainOf(entry) === domain
+    && (objectId === key || objectId.endsWith(`_${key}`));
+};
+
+const genericMatch = (hass, entries, role, aliases) => {
+  // Reuse translation keys whenever possible. A same-device entity ID suffix
+  // is a fallback for integrations without translation keys.
+  for (const match of [matchesKey, matchesSuffix]) {
+    const candidates = entries.filter((entry) => aliases.some((alias) => match(entry, alias)));
+    if (candidates.length === 1) return candidates[0].entity_id;
+    if (candidates.length > 1) return undefined;
+  }
+  // Existing HA entity device classes also apply to any integration.
+  const klass = (entry) => hass?.states?.[entry.entity_id]?.attributes?.device_class
+    ?? entry.device_class ?? entry.original_device_class;
+  if (role === "running") {
+    const candidates = entries.filter((entry) => domainOf(entry) === "binary_sensor" && klass(entry) === "running");
+    if (candidates.length === 1) return candidates[0].entity_id;
+  }
+  if (role === "progress") {
+    const candidates = entries.filter((entry) => domainOf(entry) === "sensor"
+      && (matchesKey(entry, "sensor:progress") || matchesSuffix(entry, "sensor:progress"))
+      && hass?.states?.[entry.entity_id]?.attributes?.unit_of_measurement === "%");
+    if (candidates.length === 1) return candidates[0].entity_id;
+  }
+  return undefined;
+};
+
+const findEntities = (hass, deviceId, explicitlySelected = false) => {
+  const entries = entriesFor(hass, deviceId);
+  const local = entries.filter((entry) => entry.platform === "localthings");
   const found = {};
-  for (const entry of Object.values(hass?.entities ?? {})) {
-    if (entry.device_id !== deviceId || entry.platform !== "localthings") continue;
-    const domain = entry.entity_id.split(".")[0];
+  // Keep the original language-independent discovery for LocalThings.
+  if (local.some((entry) => domainOf(entry) === "select" && ROLES.cycle.key.test(entry.translation_key))) {
     for (const [role, { domains, key }] of Object.entries(ROLES)) {
-      if (!key || !domains.includes(domain)) continue;
-      const matches = key instanceof RegExp ? key.test(entry.translation_key) : key === entry.translation_key;
-      if (matches) found[role] ??= entry.entity_id;
+      if (!key) continue;
+      const matches = local.filter((entry) => domains.includes(domainOf(entry))
+        && (key instanceof RegExp ? key.test(entry.translation_key) : key === entry.translation_key));
+      if (matches.length === 1) found[role] = matches[0].entity_id;
+    }
+    return found;
+  }
+  // Auto-discovery requires washer evidence; a device the user selected
+  // explicitly can be mapped even without a recognisable name or manufacturer.
+  if (!explicitlySelected && !isWasher(hass, deviceId, entries)) return found;
+  const platforms = [...new Set(entries.map((entry) => entry.platform))];
+  const profiles = platforms.filter((platform) => PROFILES[platform]);
+  // One device may expose multiple integrations. Prefer an unambiguous single
+  // profile; otherwise let the user choose the entities instead of mixing controls.
+  for (const platform of profiles.length === 1 && isWasher(hass, deviceId, entries) ? profiles : []) {
+    const scoped = entries.filter((entry) => entry.platform === platform);
+    const profile = PROFILES[platform] ?? {};
+    for (const role of Object.keys(ROLES)) {
+      const match = uniqueMatch(scoped, profile[role] ?? []);
+      if (match) found[role] ??= match;
+    }
+    for (const [key, actions] of Object.entries(SELECT_COMMANDS[platform] ?? {})) {
+      const id = uniqueMatch(scoped, [`select:${key}`]);
+      if (id) for (const role of Object.keys(actions)) found[role] ??= id;
     }
   }
-  return found.cycle ? found : {};
+  for (const [role, aliases] of Object.entries(GENERIC)) {
+    if (!found[role]) {
+      const match = genericMatch(hass, entries, role, aliases);
+      if (match) found[role] = match;
+    }
+  }
+  return found;
 };
 
 const findWasher = (hass) => {
-  const cycle = Object.values(hass?.entities ?? {}).find((entry) => entry.platform === "localthings"
-    && entry.device_id && ROLES.cycle.key.test(entry.translation_key));
-  return cycle?.device_id;
+  const ids = [...new Set(Object.values(hass?.entities ?? {}).map((entry) => entry.device_id).filter(Boolean))];
+  const candidates = ids.filter((id) => {
+    const found = findEntities(hass, id);
+    return ["cycle", "operation", "phase", "running"].some((role) => found[role]);
+  });
+  return candidates.length === 1 ? candidates[0] : undefined;
 };
 
 /** Raw program values for a category, best match first. */
@@ -453,7 +615,7 @@ class LaundryPilotCard extends Base {
         if (id) this.entities[role] = id.replace(".", `.${prefix}_`);
       }
     }
-    if (device) Object.assign(this.entities, findEntities(this._hass, device));
+    if (device) Object.assign(this.entities, findEntities(this._hass, device, true));
     for (const [role, id] of Object.entries(entities ?? {})) if (id) this.entities[role] = id;
   }
 
@@ -474,7 +636,7 @@ class LaundryPilotCard extends Base {
   get operation() {
     const machine = this.state("operation")?.state.toLowerCase();
     const phase = this.state("phase")?.state.toLowerCase();
-    if (STATES.paused.includes(machine)) return "paused";
+    if (STATES.paused.includes(machine) || (!machine && STATES.paused.includes(phase))) return "paused";
     if (STATES.finished.includes(phase) || STATES.finished.includes(machine)) return "finished";
     if (STATES.running.includes(machine) || this.state("running")?.state === "on") return "running";
     return "idle";
@@ -487,16 +649,39 @@ class LaundryPilotCard extends Base {
   /** Program lists for the machine: `programs` first, then a known Samsung table, then names. */
   get matching() {
     const cycle = this.state("cycle");
-    const table = COURSE_TABLES[this._hass.entities?.[this.entities.cycle]?.translation_key];
+    const entry = this._hass.entities?.[this.entities.cycle];
+    const table = entry?.platform === "localthings" ? COURSE_TABLES[entry.translation_key] : undefined;
     return { table, custom: this.config.programs, label: (value) => this.label(cycle, value) };
   }
 
+  commandValue(role) {
+    const id = this.entities[role];
+    const entry = this._hass.entities?.[id];
+    const commands = SELECT_COMMANDS[entry?.platform]?.[entry?.translation_key];
+    if (!commands || !Object.hasOwn(commands, role)) return undefined;
+    // A Home Connect start explicitly uses the already selected program.
+    const value = commands[role] ?? this.state("cycle")?.state;
+    const entity = this._hass.states[id];
+    return entity?.state !== "unavailable" && entity?.attributes.options?.includes(value) ? value : undefined;
+  }
+
+  canCommand(role) {
+    const id = this.entities[role];
+    if (id?.startsWith("select.")) return this.commandValue(role) !== undefined;
+    return Boolean(this.state(role));
+  }
+
   async write(role, value) {
-    if (this.pending || this.locked || !this.state(role)) return;
+    if (this.pending || this.locked) return;
+    if (["start", "pause", "resume", "stop"].includes(role)) {
+      if (!this.canCommand(role)) return;
+      if (this.entities[role]?.startsWith("select.")) value = this.commandValue(role);
+    } else if (!this.state(role)) return;
     const entity = this.entities[role];
     const domain = entity.split(".")[0];
     const service = { select: "select_option", button: "press", switch: value ? "turn_on" : "turn_off" }[domain];
     if (!service) return;
+    if (domain === "select" && !this._hass.states[entity]?.attributes.options?.includes(value)) return;
     this.pending = role;
     this.error = "";
     this.render();
@@ -614,7 +799,12 @@ class LaundryPilotCard extends Base {
       }
       if (chips.childNodes.length) body.append(chips);
     }
-    if (!this.state("cycle")) return;
+    if (!this.state("cycle")) {
+      if (this.canCommand("start")) this.append(body, "div", "actions",
+        this.button("start", text.start, () => this.write("start"),
+          { style: "primary", icon: "mdi:play", disabled: this.locked }));
+      return;
+    }
     this.append(body, "div", "actions",
       this.button("choose", text.choose, () => { this.proposed = null; this.navigate("program"); },
         { style: "primary", icon: "mdi:format-list-bulleted" }),
@@ -675,7 +865,7 @@ class LaundryPilotCard extends Base {
       change
         ? this.button("apply", text.apply, () => this.write("cycle", selected),
           { style: "primary", icon: "mdi:check", disabled: this.locked || !options.includes(selected) })
-        : this.state("start") && this.button("start", text.start, () => this.write("start"),
+        : this.canCommand("start") && this.button("start", text.start, () => this.write("start"),
           { style: "primary", icon: "mdi:play", disabled: this.locked || !cycle }));
   }
 
@@ -763,11 +953,11 @@ class LaundryPilotCard extends Base {
     const paused = operation === "paused";
     // LocalThings continues a paused cycle with its start button.
     const samsung = this.config.prefix || this._hass.entities?.[this.entities.start]?.platform === "localthings";
-    const role = !paused ? "pause" : !this.state("resume") && samsung ? "start" : "resume";
+    const role = !paused ? "pause" : !this.canCommand("resume") && samsung ? "start" : "resume";
     const actions = this.append(body, "div", "actions",
-      this.state(role) && this.button("toggle", paused ? text.resume : text.pause, () => this.write(role),
+      this.canCommand(role) && this.button("toggle", paused ? text.resume : text.pause, () => this.write(role),
         { style: "primary", icon: paused ? "mdi:play" : "mdi:pause", disabled: this.locked }),
-      this.state("stop") && this.button("stop", text.stop, () => { this.confirmStop = true; this.render(); },
+      this.canCommand("stop") && this.button("stop", text.stop, () => { this.confirmStop = true; this.render(); },
         { icon: "mdi:stop", disabled: this.locked }));
     if (!actions.childNodes.length) actions.remove();
   }
@@ -832,7 +1022,7 @@ class LaundryPilotCard extends Base {
 
     this.parts.title.textContent = this.title;
     const status = { idle: text.ready, running: text.running, paused: text.paused, finished: text.finished }[operation];
-    const cycle = this.state("cycle");
+    const cycle = this.state("cycle") ?? this.state("current_program");
     this.parts.subtitle.textContent = problem ? "" : [cycle && this.label(cycle), status].filter(Boolean).join(" · ");
     this.renderDrum(problem ? "idle" : operation);
 
@@ -883,7 +1073,7 @@ class LaundryPilotCard extends Base {
     const text = pageText();
     return {
       schema: [
-        { name: "device", selector: { device: { filter: [{ integration: "localthings" }] } } },
+        { name: "device", selector: { device: {} } },
         { name: "title", selector: { text: {} } },
         {
           name: "entities",

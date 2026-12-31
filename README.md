@@ -10,11 +10,11 @@
 
 [Deutsche Anleitung](README.de.md)
 
-A dashboard card for washing machines in Home Assistant. Pick a program, get a recommendation for what is in the drum, and follow the cycle on an animated drum.
+A dashboard card for washing machines in Home Assistant, independent of the integration or manufacturer. Pick a program, get a recommendation for what is in the drum, and follow the cycle on an animated drum. Available features depend on the entities your washing machine exposes.
 
 ![Recommendation, program selection and running cycle](images/overview.png)
 
-- **Set up in the visual editor.** Choose your washing machine and the card finds its entities, whatever language your Home Assistant uses.
+- **Set up in the visual editor.** Choose any device and the card automatically maps recognised entities. Missing or ambiguous entities can be assigned manually; [see configuration](#configuration).
 - **Program recommendation.** Tell the card what you are washing. It suggests a program your machine really has. This runs locally in your browser.
 - **Live view.** Phase, remaining time, finish time and progress, with pause, resume and cancel.
 - **English and German**, light and dark themes, reduced motion supported.
@@ -26,11 +26,9 @@ A dashboard card for washing machines in Home Assistant. Pick a program, get a r
 
 ### Marketplace
 
-Until the card is listed in the catalog, add it from its link:
-
-1. Open **Settings > Marketplace** and choose **Add from link**. In Home Assistant before 2026.11, open HACS and choose **Custom repositories**.
-2. Enter `https://github.com/RF1705/laundry-pilot-card` with the type **Dashboard**.
-3. Download **Laundry Pilot Card** and reload the browser.
+1. Open **Settings > Marketplace** (or HACS on older Home Assistant versions).
+2. Search for **Laundry Pilot Card** and install it.
+3. Reload the browser.
 
 ### Manual
 
@@ -39,21 +37,25 @@ Download `laundry-pilot-card.js` from the [latest release](https://github.com/RF
 
 ## Configuration
 
-Add the card to a dashboard, search for **Laundry Pilot Card** and select your washing machine.
+Add the card to a dashboard, search for **Laundry Pilot Card** and select your washing machine. The device picker is not filtered by integration.
+
+Automatic setup matches entity registry translation keys, entity domains, and, when needed, known entity ID suffixes or device classes. It works with any integration that exposes recognisable entities. Special mappings improve compatibility with LocalThings, SmartThings, LG ThinQ, Home Connect, Miele and Whirlpool. These integrations are not required. The card only displays functions that the machine exposes; for example, some integrations only provide status and no writable program selector. Program recommendations require a writable program selector.
+
+If a role cannot be identified uniquely, choose the correct entity in **Entity overrides**. This also lets you configure devices with unusual names or custom integrations.
 
 ![Visual editor](images/editor.png)
 
 | Option | Type | Description |
 | --- | --- | --- |
-| `device` | device ID | Your LocalThings washing machine. The editor fills this in. |
+| `device` | device ID | Any Home Assistant washing machine device. The card maps recognised entities automatically. |
 | `title` | text | Card title. Defaults to the device name. |
-| `entities` | mapping | Replaces single entities, or sets up another machine. |
+| `entities` | mapping | Overrides automatic matches or configures any machine manually. |
 | `programs` | mapping of lists | Programs for each kind of laundry, by their raw value. YAML only. |
 | `prefix` | text | Shared start of the entity IDs, such as `samsung_washer`. Only works with English entity IDs. Use `device` instead. |
 
-### Other washing machines
+### Manual entity mapping
 
-Set at least the entity for the program, the machine state or the phase, in the editor or in YAML:
+If needed, set at least a program, machine state, phase or running entity in the editor or in YAML:
 
 ```yaml
 type: custom:laundry-pilot-card
@@ -68,7 +70,8 @@ entities:
 
 | Role | Entity | Notes |
 | --- | --- | --- |
-| `cycle` | select | Program |
+| `cycle` | select | Writable program selector (must not start the machine when selected) |
+| `current_program` | sensor | Current program for read-only display |
 | `temperature`, `spin`, `rinses`, `soil` | select | Shown if available |
 | `prewash`, `intensive`, `bubble` | switch | Shown if available |
 | `operation` | sensor | Running: `active`, `run`, `running`, `in_use`. Paused: `pause`, `paused`. Done: `finish`, `finished`, `end`, `complete`, `done` |
@@ -80,7 +83,7 @@ entities:
 | `remote` | binary sensor | Controls are locked while it is off |
 | `start`, `pause`, `resume`, `stop` | button | Shown if available |
 
-If your machine uses other state values, put a template sensor in between.
+If your machine uses other state values, put a template sensor in between. The card supports the native select-based commands of supported integrations separately from program selection. Do not assign a selector that starts the machine to `cycle`.
 
 ### Choosing the recommended programs
 
